@@ -20,8 +20,12 @@ class Linear(Layer):
     """
     def __init__(self, in_dim, out_dim, initialize_method=np.random.normal, weight_decay=False, weight_decay_lambda=1e-8) -> None:
         super().__init__()
-        self.W = initialize_method(size=(in_dim, out_dim))
-        self.b = initialize_method(size=(1, out_dim))
+        if initialize_method is np.random.normal:
+            self.W = initialize_method(loc=0.0, scale=np.sqrt(2.0 / in_dim), size=(in_dim, out_dim))
+            self.b = np.zeros((1, out_dim))
+        else:
+            self.W = initialize_method(size=(in_dim, out_dim))
+            self.b = np.zeros((1, out_dim))
         self.grads = {'W' : None, 'b' : None}
         self.input = None # Record the input for backward process.
 
@@ -39,7 +43,8 @@ class Linear(Layer):
         input: [batch_size, in_dim]
         out: [batch_size, out_dim]
         """
-        pass
+        self.input = X
+        return X @ self.W + self.b
 
     def backward(self, grad : np.ndarray):
         """
@@ -47,7 +52,10 @@ class Linear(Layer):
         output: [batch_size, in_dim] the grad to be passed to the previous layer.
         This function also calculates the grads for W and b.
         """
-        pass
+        assert self.input is not None
+        self.grads['W'] = self.input.T @ grad
+        self.grads['b'] = np.sum(grad, axis=0, keepdims=True)
+        return grad @ self.W.T
     
     def clear_grad(self):
         self.grads = {'W' : None, 'b' : None}
