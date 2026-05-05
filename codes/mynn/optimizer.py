@@ -27,7 +27,22 @@ class SGD(Optimizer):
 
 class MomentGD(Optimizer):
     def __init__(self, init_lr, model, mu):
-        pass
+        super().__init__(init_lr, model)
+        self.mu = mu
+        self.velocity = {}
+        for layer_idx, layer in enumerate(self.model.layers):
+            if layer.optimizable:
+                self.velocity[layer_idx] = {}
+                for key, val in layer.params.items():
+                    self.velocity[layer_idx][key] = np.zeros_like(val)
     
     def step(self):
-        pass
+        for layer_idx, layer in enumerate(self.model.layers):
+            if layer.optimizable:
+                for key in layer.params.keys():
+                    if layer.weight_decay:
+                        layer.params[key] *= (1 - self.init_lr * layer.weight_decay_lambda)
+                    v = self.velocity[layer_idx][key]
+                    v = self.mu * v + layer.grads[key]
+                    layer.params[key] -= self.init_lr * v
+                    self.velocity[layer_idx][key] = v
