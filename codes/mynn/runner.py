@@ -41,9 +41,14 @@ class RunnerM():
             X = X[idx]
             y = y[idx]
 
-            for iteration in range(int(X.shape[0] / self.batch_size) + 1):
+            dev_score, dev_loss = self.evaluate(dev_set)
+            num_batches = int(np.ceil(X.shape[0] / self.batch_size))
+            for iteration in range(num_batches):
                 train_X = X[iteration * self.batch_size : (iteration+1) * self.batch_size]
                 train_y = y[iteration * self.batch_size : (iteration+1) * self.batch_size]
+
+                if train_X.shape[0] == 0:
+                    continue
 
                 logits = self.model(train_X)
                 trn_loss = self.loss_fn(logits, train_y)
@@ -58,8 +63,9 @@ class RunnerM():
                 self.optimizer.step()
                 if self.scheduler is not None:
                     self.scheduler.step()
-                
-                dev_score, dev_loss = self.evaluate(dev_set)
+
+                if (iteration % log_iters == 0) or (iteration == num_batches - 1):
+                    dev_score, dev_loss = self.evaluate(dev_set)
                 self.dev_scores.append(dev_score)
                 self.dev_loss.append(dev_loss)
 
