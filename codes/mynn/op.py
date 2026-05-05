@@ -115,7 +115,15 @@ class MultiCrossEntropyLoss(Layer):
     A multi-cross-entropy loss layer, with Softmax layer in it, which could be cancelled by method cancel_softmax
     """
     def __init__(self, model = None, max_classes = 10) -> None:
-        pass
+        super().__init__()
+        self.model = model
+        self.max_classes = max_classes
+        self.has_softmax = True
+        self.predicts = None
+        self.labels = None
+        self.probs = None
+        self.grads = None
+        self.optimizable = False
 
     def __call__(self, predicts, labels):
         return self.forward(predicts, labels)
@@ -126,12 +134,33 @@ class MultiCrossEntropyLoss(Layer):
         labels : [batch_size, ]
         This function generates the loss.
         """
-        # / ---- your codes here ----/
-        pass
+        self.predicts = predicts
+        self.labels = labels
+
+        if self.has_softmax:
+            probs = softmax(predicts)
+        else:
+            probs = predicts
+        self.probs = probs
+
+        batch_size = predicts.shape[0]
+        # numerical safe clamp avoids log(0)
+        target_prob = np.clip(probs[np.arange(batch_size), labels], 1e-12, 1.0)
+        loss = -np.mean(np.log(target_prob))
+        return loss
     
     def backward(self):
         # first compute the grads from the loss to the input
-        # / ---- your codes here ----/
+        batch_size = self.predicts.shape[0]
+        if self.has_softmax:
+            grads = self.probs.copy()
+            grads[np.arange(batch_size), self.labels] -= 1.0
+            grads /= batch_size
+        else:
+            one_hot = np.zeros_like(self.predicts)
+            one_hot[np.arange(batch_size), self.labels] = 1.0
+            grads = -(one_hot / np.clip(self.predicts, 1e-12, 1.0)) / batch_size
+        self.grads = grads
         # Then send the grads to model for back propagation
         self.model.backward(self.grads)
 
