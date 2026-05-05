@@ -79,19 +79,64 @@ class Model_CNN(Layer):
     A model with conv2D layers. Implement it using the operators you have written in op.py
     """
     def __init__(self):
-        pass
+        self.layers = [
+            conv2D(in_channels=1, out_channels=8, kernel_size=3, stride=1, padding=1),
+            ReLU(),
+            conv2D(in_channels=8, out_channels=16, kernel_size=3, stride=2, padding=1),
+            ReLU(),
+            Linear(in_dim=16 * 14 * 14, out_dim=128),
+            ReLU(),
+            Linear(in_dim=128, out_dim=10),
+        ]
+        self._last_conv_shape = None
 
     def __call__(self, X):
         return self.forward(X)
 
     def forward(self, X):
-        pass
+        outputs = X
+        for idx, layer in enumerate(self.layers):
+            if isinstance(layer, Linear) and outputs.ndim == 4:
+                self._last_conv_shape = outputs.shape
+                outputs = outputs.reshape(outputs.shape[0], -1)
+            outputs = layer(outputs)
+        return outputs
 
     def backward(self, loss_grad):
-        pass
+        grads = loss_grad
+        for idx in range(len(self.layers) - 1, -1, -1):
+            layer = self.layers[idx]
+            if isinstance(layer, Linear) and idx > 0 and isinstance(self.layers[idx - 1], ReLU):
+                pass
+            grads = layer.backward(grads)
+            if isinstance(layer, Linear) and idx == 4 and self._last_conv_shape is not None:
+                grads = grads.reshape(self._last_conv_shape)
+        return grads
     
     def load_model(self, param_list):
-        pass
+        with open(param_list, 'rb') as f:
+            saved_params = pickle.load(f)
+
+        self.__init__()
+        opt_layers = [layer for layer in self.layers if layer.optimizable]
+        assert len(saved_params) == len(opt_layers), 'Invalid checkpoint for Model_CNN.'
+        for layer, layer_state in zip(opt_layers, saved_params):
+            layer.W = layer_state['W']
+            layer.b = layer_state['b']
+            layer.params['W'] = layer.W
+            layer.params['b'] = layer.b
+            layer.weight_decay = layer_state.get('weight_decay', False)
+            layer.weight_decay_lambda = layer_state.get('lambda', 1e-8)
         
     def save_model(self, save_path):
-        pass
+        param_list = []
+        for layer in self.layers:
+            if layer.optimizable:
+                param_list.append({
+                    'W': layer.params['W'],
+                    'b': layer.params['b'],
+                    'weight_decay': layer.weight_decay,
+                    'lambda': layer.weight_decay_lambda,
+                })
+        with open(save_path, 'wb') as f:
+            pickle.dump(param_list, f)
