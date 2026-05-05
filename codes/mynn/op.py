@@ -65,7 +65,31 @@ class conv2D(Layer):
     The 2D convolutional layer. Try to implement it on your own.
     """
     def __init__(self, in_channels, out_channels, kernel_size, stride=1, padding=0, initialize_method=np.random.normal, weight_decay=False, weight_decay_lambda=1e-8) -> None:
-        pass
+        super().__init__()
+        self.in_channels = in_channels
+        self.out_channels = out_channels
+        self.kernel_size = kernel_size
+        self.stride = stride
+        self.padding = padding
+
+        fan_in = in_channels * kernel_size * kernel_size
+        if initialize_method is np.random.normal:
+            self.W = initialize_method(
+                loc=0.0,
+                scale=np.sqrt(2.0 / fan_in),
+                size=(out_channels, in_channels, kernel_size, kernel_size)
+            )
+            self.b = np.zeros((1, out_channels, 1, 1))
+        else:
+            self.W = initialize_method(size=(out_channels, in_channels, kernel_size, kernel_size))
+            self.b = np.zeros((1, out_channels, 1, 1))
+        self.params = {'W': self.W, 'b': self.b}
+        self.grads = {'W': None, 'b': None}
+
+        self.weight_decay = weight_decay
+        self.weight_decay_lambda = weight_decay_lambda
+        self.input = None
+        self.input_padded = None
 
     def __call__(self, X) -> np.ndarray:
         return self.forward(X)
@@ -76,13 +100,65 @@ class conv2D(Layer):
         W : [1, out, in, k, k]
         no padding
         """
-        pass
+        self.input = X
+        if self.padding > 0:
+            X_pad = np.pad(
+                X,
+                ((0, 0), (0, 0), (self.padding, self.padding), (self.padding, self.padding)),
+                mode='constant'
+            )
+        else:
+            X_pad = X
+        self.input_padded = X_pad
+
+        batch_size, _, h, w = X_pad.shape
+        new_h = (h - self.kernel_size) // self.stride + 1
+        new_w = (w - self.kernel_size) // self.stride + 1
+
+        out = np.zeros((batch_size, self.out_channels, new_h, new_w))
+        for b in range(batch_size):
+            for oc in range(self.out_channels):
+                for i in range(new_h):
+                    hs = i * self.stride
+                    he = hs + self.kernel_size
+                    for j in range(new_w):
+                        ws = j * self.stride
+                        we = ws + self.kernel_size
+                        region = X_pad[b, :, hs:he, ws:we]
+                        out[b, oc, i, j] = np.sum(region * self.W[oc]) + self.b[0, oc, 0, 0]
+        return out
 
     def backward(self, grads):
         """
         grads : [batch_size, out_channel, new_H, new_W]
         """
-        pass
+        assert self.input_padded is not None
+        batch_size, _, h_pad, w_pad = self.input_padded.shape
+        _, _, new_h, new_w = grads.shape
+
+        grad_w = np.zeros_like(self.W)
+        grad_b = np.sum(grads, axis=(0, 2, 3), keepdims=True).reshape(self.b.shape)
+        grad_x_pad = np.zeros_like(self.input_padded)
+
+        for b in range(batch_size):
+            for oc in range(self.out_channels):
+                for i in range(new_h):
+                    hs = i * self.stride
+                    he = hs + self.kernel_size
+                    for j in range(new_w):
+                        ws = j * self.stride
+                        we = ws + self.kernel_size
+                        g = grads[b, oc, i, j]
+                        region = self.input_padded[b, :, hs:he, ws:we]
+                        grad_w[oc] += g * region
+                        grad_x_pad[b, :, hs:he, ws:we] += g * self.W[oc]
+
+        self.grads['W'] = grad_w
+        self.grads['b'] = grad_b
+
+        if self.padding > 0:
+            return grad_x_pad[:, :, self.padding:-self.padding, self.padding:-self.padding]
+        return grad_x_pad
     
     def clear_grad(self):
         self.grads = {'W' : None, 'b' : None}
